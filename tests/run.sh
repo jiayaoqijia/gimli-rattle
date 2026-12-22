@@ -5,4 +5,5 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 oracle() { cargo run --locked -j2 --manifest-path tests/oracle/Cargo.toml -- "$@"; }
 oracle build/fixtures.bin
-bazel-bin/tests/gimli_test/gimli_test build/fixtures.bin
+bazel-bin/tests/gimli_test/gimli_test build/fixtures.bin build/written.bin
+oracle --readback build/written.bin

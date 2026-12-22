@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title">
+  <title id="title">A compilation unit branching into a source line table</title>
+  <rect width="120" height="120" rx="24" fill="#10243c"/>
+  <path d="M29 35v43q0 10 10 10h14M29 57h24" fill="none" stroke="#8bced3" stroke-width="6"/>
+  <path d="M19 21h20v20H19z" fill="#ffe1a8"/>
+  <g fill="#7fe6d3">
+    <rect x="53" y="48" width="17" height="17" rx="4"/>
+    <rect x="53" y="79" width="17" height="17" rx="4"/>
+  </g>
+  <path d="M52 31h42M81 56h15M81 88h15" fill="none" stroke="#f6fbff" stroke-width="6" stroke-linecap="round"/>
+</svg>

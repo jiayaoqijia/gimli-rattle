@@ -1,0 +1,7 @@
+{
+  "name": "gimli-rattle",
+  "version": "0.0.1",
+  "description": "Use the checked DWARF record readers and writers and test trees and line tables against gimli.",
+  "author": { "name": "jiayaoqijia" },
+  "license": "GPL-3.0-only"
+}

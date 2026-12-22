@@ -1,0 +1,13 @@
+origin	label	original	substitution	file	open goal
+independent	accept first reserved initial length	n < 4294967280	n < 4294967281	dwarf_unit/src/lib.rt	goal returns-then-n-lt4294967281-clause-exact
+independent	truncate split type unit discriminator	kind > 6	kind > 5	dwarf_unit/src/lib.rt	goal returns-then-kind-gt5-clause-exact
+independent	lose signed minimum in tenth byte	b == 0 || b == 127	b == 0 || b == 126	dwarf_leb/src/lib.rt	goal returns-then-not-ok-clause-exact
+independent	treat an implicit constant as a flag	if f == 33 { return Some((implicit, i)); }	if f == 33 { return Some((1, i)); }	dwarf_form/src/lib.rt	goal returns-then-f-eq33-clause-exact
+independent	give DWARF 3 ref_addr the address width	f == 16 && version == 2	f == 16 && version == 3	dwarf_form/src/lib.rt	goal returns-then-version-eq3
+independent	drop previous operation index	let total = index + count;	let total = count;	dwarf_line/src/lib.rt	goal returns-clause-exact
+independent	emit wrong DWARF64 marker	four(&mut out, big, 4294967295);	four(&mut out, big, 4294967294);	dwarf_write/src/lib.rt	goal returns-clause-exact
+independent	accept one-sided abbreviation terminator	name == 0 && form == 0	name == 0 || form == 0	dwarf_abbrev/src/lib.rt	goal returns-then-form-eq0-clause-exact
+author	split-type	kind == 4 || kind == 5	kind == 4 || kind == 6	dwarf_unit/src/lib.rt	goal returns-then-kind-eq6-clause-exact
+author	implicit-signed	dwarf_leb::number(xs, pos, true)	dwarf_leb::number(xs, pos, false)	dwarf_abbrev/src/lib.rt	goal returns-in_err-v-clause-exact
+author	signed-base	if base < 128	if base < 127	dwarf_line/src/lib.rt	goal returns-clause-exact
+author	op-slot	total % ops as u64	index % ops as u64	dwarf_line/src/lib.rt	goal returns-clause-exact

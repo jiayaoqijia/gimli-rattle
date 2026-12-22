@@ -202,6 +202,7 @@ fn forms(out: &mut Vec<u8>) {
 
 fn main() {
     let path = env::args().nth(1).unwrap();
+    if path == "--readback" { return readback(&fs::read(env::args().nth(2).unwrap()).unwrap()); }
     let mut out = Vec::new();
     headers(&mut out);
     lebs(&mut out);
@@ -252,6 +253,8 @@ fn lines(out: &mut Vec<u8>) {
                             fixed(&mut b,0x1234,addr as usize,big);
                             b.extend([4,if v==5 {0}else{1},5,13,6,7,10,12,4,0,2,4,6,1,11,2,0x81,1,3,0x7e,1,8,9]);
                             fixed(&mut b,0x0102,2,big);
+                            // Equal-address copies followed by a slot carry for VLIW.
+                            b.extend([1,2,1,1,2,2,1]);
                             b.extend(13..=255);
                             b.extend([0,1,1,1,2,41,0,1,1]);
                             line_record(out,&frame(&b,width,big),addr,big);
@@ -261,4 +264,71 @@ fn lines(out: &mut Vec<u8>) {
             }
         }
     }
+}
+
+fn readback(mut bytes: &[u8]) {
+    fn take<'a>(xs: &mut &'a [u8], n: usize) -> &'a [u8] {
+        let (result, rest) = xs.split_at(n);
+        *xs = rest;
+        result
+    }
+    fn section<'a>(xs: &mut &'a [u8]) -> &'a [u8] {
+        let n = u64::from_le_bytes(take(xs,8).try_into().unwrap());
+        take(xs,n as usize)
+    }
+    let mut count = 0;
+    while !bytes.is_empty() {
+        let meta = take(&mut bytes,4);
+        let order = byte_order(meta[0] != 0);
+        let info = DebugInfo::new(section(&mut bytes),order);
+        let ab = DebugAbbrev::new(section(&mut bytes),order);
+        let line = section(&mut bytes);
+        let mut units = info.units();
+        let h = units.next().unwrap().unwrap();
+        assert!(units.next().unwrap().is_none());
+        assert_eq!(h.format().word_size(),meta[1]);
+        assert_eq!(h.version(),meta[2] as u16);
+        assert_eq!(h.address_size(),meta[3]);
+        let table = h.abbreviations(&ab).unwrap();
+        let mut cursor = h.entries(&table);
+        let root = cursor.next_dfs().unwrap().unwrap();
+        assert_eq!(root.tag(),gimli::DW_TAG_compile_unit);
+        assert_eq!(root.attr_value_raw(gimli::DW_AT_name),Some(A::String(EndianSlice::new(b"main.c",order))));
+        assert_eq!(root.attr_value_raw(gimli::DW_AT_low_pc),Some(A::Addr(42)));
+        if meta[2] >= 4 {
+            assert_eq!(root.attr_value(gimli::DW_AT_stmt_list),Some(A::DebugLineRef(DebugLineOffset(0))));
+            let mut rows = DebugLine::new(line,order).program(DebugLineOffset(0),meta[3],None,None).unwrap().rows();
+            for (pc,num,col,stmt) in [(42,27,11,true),(52,3,200,false),(68,300,0,true)] {
+                let (header,row) = rows.next_row().unwrap().unwrap();
+                assert_eq!(row.address(),pc);
+                assert_eq!(row.line().unwrap().get(),num);
+                assert_eq!(row.is_stmt(),stmt);
+                assert_eq!(row.column(),match std::num::NonZeroU64::new(col) {
+                    Some(n) => gimli::ColumnType::Column(n),
+                    None => gimli::ColumnType::LeftEdge
+                });
+                assert_eq!(row.file(header).unwrap().path_name(),A::String(EndianSlice::new(b"main.c",order)));
+            }
+            let row = rows.next_row().unwrap().unwrap().1;
+            assert!(row.end_sequence());
+            assert_eq!(row.address(),79);
+            assert!(rows.next_row().unwrap().is_none());
+        } else {
+            assert!(line.is_empty());
+        }
+        let child = cursor.next_dfs().unwrap().unwrap();
+        assert_eq!(child.depth(),1);
+        assert_eq!(child.tag(),gimli::DW_TAG_subprogram);
+        assert_eq!(child.attr_value_raw(gimli::DW_AT_high_pc),Some(A::Addr(79)));
+        let local = cursor.next_dfs().unwrap().unwrap();
+        assert_eq!(local.depth(),2);
+        assert_eq!(local.attr_value_raw(gimli::DW_AT_const_value),Some(A::Sdata(i64::MIN)));
+        let global = cursor.next_dfs().unwrap().unwrap();
+        assert_eq!(global.depth(),1);
+        assert_eq!(global.attr_value_raw(gimli::DW_AT_const_value),Some(A::Udata(u64::MAX)));
+        assert!(cursor.next_dfs().unwrap().is_none());
+        count += 1;
+    }
+    assert_eq!(count,64);
+    println!("Upstream gimli accepted and checked {count} emitted trees and 32 line programs");
 }
