@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+pub fn two(out: &mut Vec<u8>, big: bool, n: u16)
+    ensures exact { out.new ≡ out.old ++ specs.two big n }
+    ensures size { length out.new ≡ length out.old + 2 }
+{
+    let lo = (n % 256) as u8;
+    let hi = (n / 256) as u8;
+    if big { out.push(hi); out.push(lo); } else { out.push(lo); out.push(hi); }
+}
+
+pub fn four(out: &mut Vec<u8>, big: bool, n: u32)
+    ensures exact { out.new ≡ out.old ++ specs.four big n }
+    ensures size { length out.new ≡ length out.old + 4 }
+{
+    let lo = (n % 65536) as u16;
+    let hi = (n / 65536) as u16;
+    if big { two(out, big, hi); two(out, big, lo); }
+    else { two(out, big, lo); two(out, big, hi); }
+}
+
+pub fn eight(out: &mut Vec<u8>, big: bool, n: u64)
+    ensures exact { out.new ≡ out.old ++ specs.eight big n }
+    ensures size { length out.new ≡ length out.old + 8 }
+{
+    let lo = (n % 4294967296) as u32;
+    let hi = (n / 4294967296) as u32;
+    if big { four(out, big, hi); four(out, big, lo); }
+    else { four(out, big, lo); four(out, big, hi); }
+}
+
+fn field(out: &mut Vec<u8>, big: bool, wide: bool, n: u64)
+    requires { (wide ≡ true) ⊎ (n < 4294967296) }
+    ensures exact { out.new ≡ out.old ++ specs.field big wide n }
+    ensures size { length out.new ≡ length out.old + cond wide 8 4 }
+{
+    if wide { eight(out, big, n); } else { four(out, big, n as u32); }
+}
+
+/// Frame a section contribution with an initial length. Cap the payload
+/// at 32 MiB including any section-specific header, excluding the length.
+pub fn contribution(big: bool, wide: bool, data: &[u8]) -> Option<Vec<u8>>
+    ensures exact { result ≡ specs.contribution big wide data.now }
+    ensures size { (p : _) → result ≡ Some p → length p ≡ length data.now + cond wide 12 4 }
+{
+    if data.len() > 33554432 { return None; }
+    let mut out = Vec::new();
+    if wide { four(&mut out, big, 4294967295); }
+    field(&mut out, big, wide, data.len() as u64);
+    out.extend_from_slice(data);
+    Some(out)
+}
+
+fn encode_body(big: bool, wide: bool, v: u16, addr: u8, ab: u64, entries: &[u8]) -> Vec<u8>
+    requires { (wide ≡ true) ⊎ (ab < 4294967296) }
+    ensures exact { result ≡ specs.body big wide v addr ab entries.now }
+    ensures size { length result ≡ length entries.now + cond wide 11 7 + cond (eqb v 5) 1 0 }
+{
+    let mut body = Vec::new();
+    two(&mut body, big, v);
+    if v == 5 {
+        body.push(1);
+        body.push(addr);
+        field(&mut body, big, wide, ab);
+    } else {
+        field(&mut body, big, wide, ab);
+        body.push(addr);
+    }
+    body.extend_from_slice(entries);
+    body
+}
+
+/// Frame a .debug_info compilation unit around already encoded entries.
+pub fn compilation(big: bool, wide: bool, v: u16, addr: u8, ab: u64, entries: &[u8]) -> Option<Vec<u8>>
+    ensures exact { result ≡ specs.compilation big wide v addr ab entries.now }
+    ensures size { (p : _) → result ≡ Some p → length p ≡ length entries.now + cond wide 23 11 + cond (eqb v 5) 1 0 }
+{
+    if v < 2 || v > 5 { return None; }
+    if addr != 1 && addr != 2 && addr != 4 && addr != 8 { return None; }
+    if !wide && ab >= 4294967296 { return None; }
+    if entries.len() > 33554432 { return None; }
+    let body = encode_body(big, wide, v, addr, ab, entries);
+    contribution(big, wide, body.as_slice())
+}

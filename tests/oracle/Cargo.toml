@@ -1,0 +1,8 @@
+[package]
+name = "gimli-comparison"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+gimli = { version = "=0.34.1", default-features = false, features = ["read", "std", "write"] }

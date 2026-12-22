@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌∷◌
+from native.List use get_or
+
+-- Section 6.2.5.1 operation pointer, with bounded target addresses.
+abbrev pub advance : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Option (ℕ × ℕ)
+advance address index count stride ops limit =
+    let total = index + count in
+    let next = address + total / ops * stride in
+    cond (ltb 0 stride && ltb index ops && ltb total 18446744073709551616 && leb next limit)
+         (Some (next, total % ops)) None
+
+-- Signed LEB128 increments are represented by their 64-bit patterns.
+abbrev pub increment : ℕ → ℕ → ℕ
+increment line bits =
+    cond (ltb bits 9223372036854775808)
+      (cond (ltb 18446744073709551615 (line + bits)) 18446744073709551615 (line + bits))
+      (line - (18446744073709551616 - bits))
+
+abbrev pub special : ℕ → ℕ → ℕ → ℕ → Option (ℕ × ℕ)
+special opcode first base range =
+    let arg = opcode - first in
+    let delta = base + arg % range in
+    let bits = cond (ltb base 128) delta ((18446744073709551616 + delta - 256) % 18446744073709551616) in
+    cond (ltb 0 first && leb first opcode && ltb 0 range) (Some (arg / range, bits)) None

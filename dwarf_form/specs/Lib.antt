@@ -1,0 +1,62 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌∷◌
+from native.List use get_or
+
+use Rattle.dwarf_bytes.specs as b
+use Rattle.dwarf_leb.specs as wire
+
+abbrev pub width : ℕ → ℕ → ℕ → ℕ → ℕ
+width f version off addr =
+    cond (eqb f 1 || (eqb f 16 && eqb version 2)) addr
+    (cond (eqb f 14 || eqb f 16 || eqb f 23 || eqb f 29 || eqb f 31) off
+    (cond (eqb f 11 || eqb f 12 || eqb f 17 || eqb f 37 || eqb f 41) 1
+    (cond (eqb f 5 || eqb f 18 || eqb f 38 || eqb f 42) 2
+    (cond (eqb f 39 || eqb f 43) 3
+    (cond (eqb f 6 || eqb f 19 || eqb f 28 || eqb f 40 || eqb f 44) 4
+    (cond (eqb f 7 || eqb f 20 || eqb f 32 || eqb f 36) 8 0))))))
+
+abbrev pub numeric : b.Bytes → ℕ → ℕ → Bool → Option (ℕ × ℕ)
+numeric xs i n big =
+    let a = get_or xs i 0 in
+    let mid = get_or xs (i + 1) 0 in
+    let c = get_or xs (i + 2) 0 in
+    cond (eqb n 3)
+      (cond (leb (i + 3) (length xs))
+       (Some (b.combine big 65536 a c + 256 * mid, i + 3)) None)
+      (elim (b.read xs i n big) [
+          | None ↦ None
+          | Some v ↦ Some (v, i + n)
+      ])
+
+abbrev pub variable : ℕ → Bool
+variable f = eqb f 13 || eqb f 15 || eqb f 21 || eqb f 26 || eqb f 27 || eqb f 34 || eqb f 35
+
+abbrev pub integer : b.Bytes → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool → Option (ℕ × ℕ)
+integer xs i f v off addr implicit big =
+    cond (ltb (length xs) i) None
+    (cond (eqb f 25) (Some (1, i))
+    (cond (eqb f 33) (Some (implicit, i))
+    (cond (variable f) (wire.number xs i (eqb f 13))
+      (numeric xs i (width f v off addr) big))))
+
+abbrev pub cstring : b.Bytes → ℕ → Option (ℕ × ℕ × ℕ)
+cstring xs i =
+    let end = i + b.nul (drop i xs) 0 in
+    cond (ltb end (length xs)) (Some (i, end, end + 1)) None
+
+abbrev pub block_length : b.Bytes → ℕ → ℕ → Bool → Option (ℕ × ℕ)
+block_length xs i f big =
+    cond (eqb f 30) (Some (16, i))
+    (cond (eqb f 9 || eqb f 24) (wire.number xs i false)
+    (numeric xs i (cond (eqb f 10) 1 (cond (eqb f 3) 2 (cond (eqb f 4) 4 0))) big))
+
+abbrev pub block : b.Bytes → ℕ → ℕ → Bool → Option (ℕ × ℕ × ℕ)
+block xs i f big =
+    cond (eqb f 8) (cstring xs i)
+    (elim (block_length xs i f big) [
+      | None ↦ None
+      | Some p ↦ let end = p.1 + p.0 in
+        cond (leb end (length xs)) (Some (p.1, end, end)) None
+    ])

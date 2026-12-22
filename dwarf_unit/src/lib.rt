@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// DWARF 5 §7.4. Offset width, contribution start and exclusive end.
+pub fn extent(xs: &[u8], i: usize, big: bool) -> Option<(usize, usize, usize)>
+    ensures exact { result ≡ specs.extent xs.now i big }
+    ensures width { (s : _) → result ≡ Some s → (s.0 ≡ 4) ⊎ (s.0 ≡ 8) }
+    ensures bounds { (s : _) → result ≡ Some s → (i < s.1) × (s.1 ≤ s.2) × (s.2 ≤ length xs.now) }
+{
+    if i > xs.len() || xs.len() - i < 4 { return None; }
+    let n = dwarf_bytes::word(xs, i, big) as usize;
+    if n < 4294967280 {
+        if n > xs.len() - (i + 4) { return None; }
+        return Some((4, i + 4, i + 4 + n));
+    }
+    if n != 4294967295 || xs.len() - i < 12 { return None; }
+    let len = dwarf_bytes::long(xs, i + 4, big) as usize;
+    if len > xs.len() - (i + 12) { return None; }
+    Some((8, i + 12, i + 12 + len))
+}
+
+fn common(xs: &[u8], i: usize, v: u16, width: usize, big: bool) -> Option<(u8, u8, u64, usize)>
+    requires { (width ≡ 4) ⊎ (width ≡ 8) }
+    ensures exact { result ≡ specs.common xs.now i v width big }
+    ensures bounds { (p : _) → result ≡ Some p → (i < p.3) × (p.3 ≤ length xs.now) }
+    ensures kind { (p : _) → result ≡ Some p → (1 ≤ p.0) × (p.0 ≤ 6) }
+    ensures addr { (p : _) → result ≡ Some p → specs.valid_addr p.1 ≡ true }
+{
+    let size = width + if v == 5 { 2 } else { 1 };
+    if i > xs.len() || size > xs.len() - i { return None; }
+    let kind = if v == 5 { xs[i] } else { 1 };
+    let addr = if v == 5 { xs[i + 1] } else { xs[i + width] };
+    if kind == 0 || kind > 6 { return None; }
+    if addr != 1 && addr != 2 && addr != 4 && addr != 8 { return None; }
+    let off = dwarf_bytes::read(xs, if v == 5 { i + 2 } else { i }, width, big)?;
+    Some((kind, addr, off, i + size))
+}
+
+fn extra(xs: &[u8], i: usize, kind: u8, width: usize, big: bool) -> Option<(u64, u64, usize)>
+    ensures exact { result ≡ specs.extra xs.now i kind width big }
+    ensures bounds { (p : _) → result ≡ Some p → i ≤ p.2 }
+{
+    if kind == 1 || kind == 3 { return Some((0, 0, i)); }
+    if i > xs.len() || xs.len() - i < 8 { return None; }
+    let sig = dwarf_bytes::long(xs, i, big);
+    if kind == 4 || kind == 5 { return Some((sig, 0, i + 8)); }
+    let off = dwarf_bytes::read(xs, i + 8, width, big)?;
+    Some((sig, off, i + 8 + width))
+}
+
+/// Offset width, version, unit type, address width, abbreviation offset,
+/// type signature or split id, type offset, first DIE, exclusive unit end.
+pub type Header = (usize, u16, u8, u8, u64, u64, u64, usize, usize);
+
+/// .debug_info in DWARF 2–5. Includes the six DWARF 5 unit types.
+pub fn header(xs: &[u8], i: usize, big: bool) -> Option<Header>
+    ensures exact { result ≡ specs.header xs.now i big }
+    ensures bounds { (p : _) → result ≡ Some p → (i < p.7) × (p.7 ≤ p.8) × (p.8 ≤ length xs.now) }
+    ensures version { (p : _) → result ≡ Some p → (2 ≤ p.1) × (p.1 ≤ 5) }
+    ensures kind { (p : _) → result ≡ Some p → (1 ≤ p.2) × (p.2 ≤ 6) }
+    ensures addr { (p : _) → result ≡ Some p → specs.valid_addr p.3 ≡ true }
+{
+    let (width, at, end) = extent(xs, i, big)?;
+    if end - at < 2 { return None; }
+    let v = dwarf_bytes::half(xs, at, big);
+    if v < 2 || v > 5 { return None; }
+    let (kind, addr, abbrev, pos) = common(xs, at + 2, v, width, big)?;
+    let (id, off, first) = extra(xs, pos, kind, width, big)?;
+    if first > end { return None; }
+    Some((width, v, kind, addr, abbrev, id, off, first, end))
+}

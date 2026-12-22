@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "gimli",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//dwarf_abbrev",
+        "//dwarf_bytes",
+        "//dwarf_form",
+        "//dwarf_leb",
+        "//dwarf_line",
+        "//dwarf_unit",
+        "//dwarf_write",
+    ],
+)

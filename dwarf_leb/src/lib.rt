@@ -1,0 +1,91 @@
+// Copyright 2026 The wasmparser-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+fn widen(n: u64, width: u64, signed: bool) -> u64
+    requires { n < width }
+    ensures { result ≡ specs.widen n width signed }
+{
+    if signed && n >= width / 2 { 18446744073709551615u64 - (width - n - 1) } else { n }
+}
+
+fn tenth(xs: &[u8], i: usize, low: u64, signed: bool) -> (u8, u64, usize)
+    requires { low < 9223372036854775808 }
+    ensures exact { result ≡ specs.tenth xs.now i low signed }
+    ensures bounds { result.0 ≡ 2 → (result.2 ≡ i + 1) × (result.2 ≤ length xs.now) }
+{
+    if i >= xs.len() { return (0, 0, 0); }
+    let b = xs[i];
+    let ok = if signed { b == 0 || b == 127 } else { b < 2 };
+    if !ok { return (1, 0, 0); }
+    (2, low + 9223372036854775808 * (b % 2) as u64, i + 1)
+}
+
+fn tail(xs: &[u8], i: usize, low: u64, signed: bool) -> (u8, u64, usize)
+    requires { low < 4398046511104 }
+    ensures exact { result ≡ specs.tail xs.now i low signed }
+    ensures bounds { result.0 ≡ 2 → (i < result.2) × (result.2 ≤ i + 4) × (result.2 ≤ length xs.now) }
+{
+    if i >= xs.len() { return (0, 0, 0); }
+    let a = xs[i];
+    let x = low + 4398046511104 * (a % 128) as u64;
+    if a < 128 { return (2, widen(x, 562949953421312, signed), i + 1); }
+    if i + 1 >= xs.len() { return (0, 0, 0); }
+    let b = xs[i + 1];
+    let y = x + 562949953421312 * (b % 128) as u64;
+    if b < 128 { return (2, widen(y, 72057594037927936, signed), i + 2); }
+    if i + 2 >= xs.len() { return (0, 0, 0); }
+    let c = xs[i + 2];
+    let z = y + 72057594037927936 * (c % 128) as u64;
+    if c < 128 { return (2, widen(z, 9223372036854775808, signed), i + 3); }
+    tenth(xs, i + 3, z, signed)
+}
+
+fn middle(xs: &[u8], i: usize, low: u64, signed: bool) -> (u8, u64, usize)
+    requires { low < 2097152 }
+    ensures exact { result ≡ specs.middle xs.now i low signed }
+    ensures bounds { result.0 ≡ 2 → (i < result.2) × (result.2 ≤ i + 7) × (result.2 ≤ length xs.now) }
+{
+    if i >= xs.len() { return (0, 0, 0); }
+    let a = xs[i];
+    let x = low + 2097152 * (a % 128) as u64;
+    if a < 128 { return (2, widen(x, 268435456, signed), i + 1); }
+    if i + 1 >= xs.len() { return (0, 0, 0); }
+    let b = xs[i + 1];
+    let y = x + 268435456 * (b % 128) as u64;
+    if b < 128 { return (2, widen(y, 34359738368, signed), i + 2); }
+    if i + 2 >= xs.len() { return (0, 0, 0); }
+    let c = xs[i + 2];
+    let z = y + 34359738368 * (c % 128) as u64;
+    if c < 128 { return (2, widen(z, 4398046511104, signed), i + 3); }
+    tail(xs, i + 3, z, signed)
+}
+
+/// Signed or unsigned 64-bit LEB. Returns status, bits, next index.
+pub fn read64(xs: &[u8], i: usize, signed: bool) -> (u8, u64, usize)
+    ensures exact { result ≡ specs.read64 xs.now i signed }
+    ensures bounds { result.0 ≡ 2 → (i < result.2) × (result.2 ≤ i + 10) × (result.2 ≤ length xs.now) }
+{
+    if i >= xs.len() { return (0, 0, 0); }
+    let a = xs[i];
+    let x = 1 * (a % 128) as u64;
+    if a < 128 { return (2, widen(x, 128, signed), i + 1); }
+    if i + 1 >= xs.len() { return (0, 0, 0); }
+    let b = xs[i + 1];
+    let y = x + 128 * (b % 128) as u64;
+    if b < 128 { return (2, widen(y, 16384, signed), i + 2); }
+    if i + 2 >= xs.len() { return (0, 0, 0); }
+    let c = xs[i + 2];
+    let z = y + 16384 * (c % 128) as u64;
+    if c < 128 { return (2, widen(z, 2097152, signed), i + 3); }
+    middle(xs, i + 3, z, signed)
+}
+
+pub fn number(xs: &[u8], i: usize, signed: bool) -> Option<(u64, usize)>
+    ensures exact { result ≡ specs.number xs.now i signed }
+    ensures bounds { (n : _) → result ≡ Some n → (i < n.1) × (n.1 ≤ length xs.now) }
+{
+    let n = read64(xs, i, signed);
+    if n.0 == 2 { Some((n.1, n.2)) } else { None }
+}

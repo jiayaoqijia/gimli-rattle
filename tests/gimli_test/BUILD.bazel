@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "gimli_test",
+    deps = [
+        "@rattle//library/std",
+        "//dwarf_abbrev",
+        "//dwarf_form",
+        "//dwarf_leb",
+        "//dwarf_line",
+        "//dwarf_unit",
+        "//dwarf_write",
+        "//gimli",
+    ],
+    o3 = True,
+)

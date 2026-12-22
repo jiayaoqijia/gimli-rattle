@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "dwarf_form",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std", "//dwarf_bytes", "//dwarf_leb"],
+)

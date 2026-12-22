@@ -1,0 +1,71 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌∷◌
+from native.List use get_or
+
+use Rattle.dwarf_bytes.specs as bytes
+
+-- Offset width, start of contribution, exclusive end in the containing section.
+abbrev pub Span : Type 0
+Span = ℕ × ℕ × ℕ
+
+abbrev pub span : ℕ → ℕ → ℕ → ℕ → Option Span
+span limit width start n = cond (leb (start + n) limit) (Some (width, start, start + n)) None
+
+abbrev pub extent : bytes.Bytes → ℕ → Bool → Option Span
+extent xs i big =
+    let n = bytes.word xs i big in
+    cond (ltb (length xs) (i + 4)) None
+    (cond (ltb n 4294967280) (span (length xs) 4 (i + 4) n)
+    (cond (eqb n 4294967295 && leb (i + 12) (length xs))
+          (span (length xs) 8 (i + 12) (bytes.long xs (i + 4) big)) None))
+
+abbrev pub valid_addr : ℕ → Bool
+valid_addr n = eqb n 1 || eqb n 2 || eqb n 4 || eqb n 8
+
+-- Kind, address width, abbreviation offset, start of unit-specific data.
+abbrev pub Common : Type 0
+Common = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub common : bytes.Bytes → ℕ → ℕ → ℕ → Bool → Option Common
+common xs i v width big =
+    let next = i + width + cond (eqb v 5) 2 1 in
+    let kind = cond (eqb v 5) (get_or xs i 0) 1 in
+    let addr = get_or xs (cond (eqb v 5) (i + 1) (i + width)) 0 in
+    cond (leb next (length xs) && valid_addr addr && leb 1 kind && leb kind 6)
+      (elim (bytes.read xs (cond (eqb v 5) (i + 2) i) width big) [
+          | None ↦ None
+          | Some off ↦ Some (kind, addr, off, next)
+      ]) None
+
+-- Type signature or split id, type offset, first DIE.
+abbrev pub extra : bytes.Bytes → ℕ → ℕ → ℕ → Bool → Option (ℕ × ℕ × ℕ)
+extra xs i kind width big =
+    cond (eqb kind 1 || eqb kind 3) (Some (0, 0, i))
+    (cond (leb (i + 8) (length xs))
+      (let sig = bytes.long xs i big in
+       cond (eqb kind 4 || eqb kind 5) (Some (sig, 0, i + 8))
+        (elim (bytes.read xs (i + 8) width big) [
+          | None ↦ None
+          | Some off ↦ Some (sig, off, i + 8 + width)
+        ])) None)
+
+abbrev pub Header : Type 0
+Header = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+abbrev pub header : bytes.Bytes → ℕ → Bool → Option Header
+header xs i big =
+    elim (extent xs i big) [
+      | None ↦ None
+      | Some s ↦ let v = bytes.half xs s.1 big in
+        cond (leb (s.1 + 2) s.2 && leb 2 v && leb v 5)
+        (elim (common xs (s.1 + 2) v s.0 big) [
+          | None ↦ None
+          | Some c ↦ elim (extra xs c.3 c.0 s.0 big) [
+              | None ↦ None
+              | Some tail ↦ cond (leb tail.2 s.2)
+                  (Some (s.0, v, c.0, c.1, c.2, tail.0, tail.1, tail.2, s.2)) None
+            ]
+        ]) None
+    ]

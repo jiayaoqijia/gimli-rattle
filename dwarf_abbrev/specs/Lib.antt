@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌∷◌
+from native.List use get_or
+
+use Rattle.dwarf_leb.specs as wire
+
+-- ULEB16 permits up to two continuation groups and two top bits.
+abbrev pub small : wire.Bytes → ℕ → Option (ℕ × ℕ)
+small xs i =
+    elim (wire.number xs i false) [
+      | None ↦ None
+      | Some p ↦ cond (ltb p.0 65536 && leb p.1 (i + 3)) (Some p) None
+    ]
+
+abbrev pub declaration : wire.Bytes → ℕ → Option (ℕ × ℕ × Bool × ℕ)
+declaration xs i =
+    elim (wire.number xs i false) [
+      | None ↦ None
+      | Some c ↦ cond (eqb c.0 0) (Some (0, 0, false, c.1))
+        (elim (small xs c.1) [
+          | None ↦ None
+          | Some p ↦ let b = get_or xs p.1 0 in
+            cond (ltb 0 p.0 && ltb p.1 (length xs) && leb b 1)
+                 (Some (c.0, p.0, eqb b 1, p.1 + 1)) None
+        ])
+    ]
+
+abbrev pub attribute : wire.Bytes → ℕ → Option (ℕ × ℕ × ℕ × ℕ)
+attribute xs i =
+    elim (small xs i) [
+      | None ↦ None
+      | Some a ↦ elim (small xs a.1) [
+          | None ↦ None
+          | Some f ↦ cond (eqb a.0 0 && eqb f.0 0) (Some (0, 0, 0, f.1))
+            (cond (eqb a.0 0 || eqb f.0 0) None
+             (cond (eqb f.0 33)
+              (elim (wire.number xs f.1 true) [
+                | None ↦ None
+                | Some v ↦ Some (a.0, f.0, v.0, v.1)
+              ]) (Some (a.0, f.0, 0, f.1))))
+        ]
+    ]

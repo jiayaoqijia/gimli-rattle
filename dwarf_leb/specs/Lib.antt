@@ -1,0 +1,74 @@
+-- Copyright 2026 The wasmparser-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+abbrev pub Integer : Type 0
+Integer = ℕ × ℕ × ℕ
+
+abbrev pub widen : ℕ → ℕ → Bool → ℕ
+widen n width signed = cond (signed && leb (width / 2) n) (2 ^ 64 - width + n) n
+
+-- Group ten carries just bit 63. Signed padding has to repeat that bit.
+abbrev pub tenth : Bytes → ℕ → ℕ → Bool → Integer
+tenth xs i low signed =
+    let b = get_or xs i 0 in
+    let ok = cond signed (eqb b 0 || eqb b 127) (ltb b 2) in
+    cond (leb (length xs) i) (0, 0, 0)
+         (cond ok (2, low + 9223372036854775808 * (b % 2), i + 1) (1, 0, 0))
+
+abbrev pub tail : Bytes → ℕ → ℕ → Bool → Integer
+tail xs i low signed =
+    let a = get_or xs i 0 in
+    let b = get_or xs (i + 1) 0 in
+    let c = get_or xs (i + 2) 0 in
+    let x = low + 4398046511104 * (a % 128) in
+    let y = x + 562949953421312 * (b % 128) in
+    let z = y + 72057594037927936 * (c % 128) in
+    cond (leb (length xs) i) (0, 0, 0)
+    (cond (ltb a 128) (2, widen x 562949953421312 signed, i + 1)
+    (cond (leb (length xs) (i + 1)) (0, 0, 0)
+    (cond (ltb b 128) (2, widen y 72057594037927936 signed, i + 2)
+    (cond (leb (length xs) (i + 2)) (0, 0, 0)
+    (cond (ltb c 128) (2, widen z 9223372036854775808 signed, i + 3)
+        (tenth xs (i + 3) z signed))))))
+
+abbrev pub middle : Bytes → ℕ → ℕ → Bool → Integer
+middle xs i low signed =
+    let a = get_or xs i 0 in
+    let b = get_or xs (i + 1) 0 in
+    let c = get_or xs (i + 2) 0 in
+    let x = low + 2097152 * (a % 128) in
+    let y = x + 268435456 * (b % 128) in
+    let z = y + 34359738368 * (c % 128) in
+    cond (leb (length xs) i) (0, 0, 0)
+    (cond (ltb a 128) (2, widen x 268435456 signed, i + 1)
+    (cond (leb (length xs) (i + 1)) (0, 0, 0)
+    (cond (ltb b 128) (2, widen y 34359738368 signed, i + 2)
+    (cond (leb (length xs) (i + 2)) (0, 0, 0)
+    (cond (ltb c 128) (2, widen z 4398046511104 signed, i + 3)
+        (tail xs (i + 3) z signed))))))
+
+abbrev pub read64 : Bytes → ℕ → Bool → Integer
+read64 xs i signed =
+    let a = get_or xs i 0 in
+    let b = get_or xs (i + 1) 0 in
+    let c = get_or xs (i + 2) 0 in
+    let x = 1 * (a % 128) in
+    let y = x + 128 * (b % 128) in
+    let z = y + 16384 * (c % 128) in
+    cond (leb (length xs) i) (0, 0, 0)
+    (cond (ltb a 128) (2, widen x 128 signed, i + 1)
+    (cond (leb (length xs) (i + 1)) (0, 0, 0)
+    (cond (ltb b 128) (2, widen y 16384 signed, i + 2)
+    (cond (leb (length xs) (i + 2)) (0, 0, 0)
+    (cond (ltb c 128) (2, widen z 2097152 signed, i + 3)
+        (middle xs (i + 3) z signed))))))
+
+abbrev pub number : Bytes → ℕ → Bool → Option (ℕ × ℕ)
+number xs i signed =
+    let n = read64 xs i signed in cond (eqb n.0 2) (Some (n.1, n.2)) None

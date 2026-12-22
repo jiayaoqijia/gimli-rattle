@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// DWARF operation pointer, including VLIW instruction slots. Reject
+/// malformed encodings and advances outside the target address width.
+pub fn advance(address: u64, index: u64, count: u64, stride: u8, ops: u8, limit: u64)
+    -> Option<(u64, u64)>
+    ensures exact { result ≡ specs.advance address index count stride ops limit }
+    ensures bounds { (p : _) → result ≡ Some p → (address ≤ p.0) × (p.0 ≤ limit) × (p.1 < ops) }
+{
+    if stride == 0 || index >= ops as u64 || count > 18446744073709551615 - index { return None; }
+    let total = index + count;
+    let increments = total / ops as u64;
+    let next = address as u128 + increments as u128 * stride as u128;
+    if next > limit as u128 { return None; }
+    Some((next as u64, total % ops as u64))
+}
+
+/// Add a signed line increment, clamping underflow to zero and overflow
+/// to u64::MAX as in the comparison reader. Input is the SLEB bit pattern.
+pub fn increment(line: u64, bits: u64) -> u64
+    ensures { result ≡ specs.increment line bits }
+{
+    if bits < 9223372036854775808 {
+        if line > 18446744073709551615 - bits { return 18446744073709551615; }
+        return line + bits;
+    }
+    line.saturating_sub(18446744073709551615 - bits + 1)
+}
+
+/// Return the operation advance and signed line increment of a special
+/// opcode. The line base is the raw two's-complement byte in the header.
+pub fn special(opcode: u8, first: u8, base: u8, range: u8) -> Option<(u64, u64)>
+    ensures exact { result ≡ specs.special opcode first base range }
+    ensures bound { (p : _) → result ≡ Some p → p.0 ≤ 255 }
+{
+    if first == 0 || opcode < first || range == 0 { return None; }
+    let arg = opcode - first;
+    let delta = base as u64 + (arg % range) as u64;
+    let bits = if base < 128 { delta } else { delta.wrapping_sub(256) };
+    Some(((arg / range) as u64, bits))
+}

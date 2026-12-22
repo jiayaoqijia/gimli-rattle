@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+pub fn small(xs: &[u8], i: usize) -> Option<(u16, usize)>
+    ensures exact { result ≡ specs.small xs.now i }
+    ensures bounds { (p : _) → result ≡ Some p → (i < p.1) × (p.1 ≤ i + 3) × (p.1 ≤ length xs.now) }
+{
+    let (n, end) = dwarf_leb::number(xs, i, false)?;
+    if n >= 65536 || end - i > 3 { return None; }
+    Some((n as u16, end))
+}
+
+/// Code, tag, children flag, next index. Code zero terminates the table.
+pub fn declaration(xs: &[u8], i: usize) -> Option<(u64, u16, bool, usize)>
+    ensures exact { result ≡ specs.declaration xs.now i }
+    ensures bounds { (p : _) → result ≡ Some p → (i < p.3) × (p.3 ≤ length xs.now) }
+    ensures terminal { (p : _) → result ≡ Some p → eqb p.0 0 ≡ eqb p.1 0 }
+{
+    let (code, next) = dwarf_leb::number(xs, i, false)?;
+    if code == 0 { return Some((0, 0, false, next)); }
+    let (tag, pos) = small(xs, next)?;
+    if tag == 0 || pos >= xs.len() || xs[pos] > 1 { return None; }
+    Some((code, tag, xs[pos] == 1, pos + 1))
+}
+
+/// Name, form, implicit constant as two's complement bits, next index.
+/// A pair of zeroes terminates the attribute list.
+pub fn attribute(xs: &[u8], i: usize) -> Option<(u16, u16, u64, usize)>
+    ensures exact { result ≡ specs.attribute xs.now i }
+    ensures bounds { (p : _) → result ≡ Some p → (i < p.3) × (p.3 ≤ length xs.now) }
+    ensures terminal { (p : _) → result ≡ Some p → eqb p.0 0 ≡ eqb p.1 0 }
+{
+    let (name, next) = small(xs, i)?;
+    let (form, pos) = small(xs, next)?;
+    if name == 0 && form == 0 { return Some((0, 0, 0, pos)); }
+    if name == 0 || form == 0 { return None; }
+    if form == 33 {
+        let (v, end) = dwarf_leb::number(xs, pos, true)?;
+        return Some((name, form, v, end));
+    }
+    Some((name, form, 0, pos))
+}

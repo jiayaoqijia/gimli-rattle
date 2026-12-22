@@ -1,0 +1,40 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌∷◌
+from native.List use get_or
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub halves : Bool → Bytes → Bytes → Bytes
+halves big lo hi = cond big (hi ++ lo) (lo ++ hi)
+
+abbrev pub two : Bool → ℕ → Bytes
+two big n = halves big [ n % 256 ] [ n / 256 ]
+
+abbrev pub four : Bool → ℕ → Bytes
+four big n = halves big (two big (n % 65536)) (two big (n / 65536))
+
+abbrev pub eight : Bool → ℕ → Bytes
+eight big n = halves big (four big (n % 4294967296)) (four big (n / 4294967296))
+
+abbrev pub field : Bool → Bool → ℕ → Bytes
+field big wide n = cond wide (eight big n) (four big n)
+
+abbrev pub length_field : Bool → Bool → ℕ → Bytes
+length_field big wide n = cond wide ([ 255, 255, 255, 255 ] ++ eight big n) (four big n)
+
+abbrev pub contribution : Bool → Bool → Bytes → Option Bytes
+contribution big wide xs =
+    cond (leb (length xs) 33554432) (Some (length_field big wide (length xs) ++ xs)) None
+
+abbrev pub body : Bool → Bool → ℕ → ℕ → ℕ → Bytes → Bytes
+body big wide v addr ab xs = two big v ++
+    cond (eqb v 5) ([ 1, addr ] ++ field big wide ab) (field big wide ab ++ [ addr ]) ++ xs
+
+abbrev pub compilation : Bool → Bool → ℕ → ℕ → ℕ → Bytes → Option Bytes
+compilation big wide v addr ab xs =
+    cond (leb 2 v && leb v 5 && (eqb addr 1 || eqb addr 2 || eqb addr 4 || eqb addr 8) &&
+          (wide || ltb ab 4294967296) && leb (length xs) 33554432)
+         (contribution big wide (body big wide v addr ab xs)) None
